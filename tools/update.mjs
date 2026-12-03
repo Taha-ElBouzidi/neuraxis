@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, openSync, closeSync, appendFileSync, realpathSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { STATE_FILE as KIT_STATE, WAIT_DIR as KIT_WAIT, summary as kitSummary } from './kit.mjs';
 import { isPublicInstall, envOf } from './public-install.mjs';
@@ -439,6 +440,14 @@ function update({ brain, env, mode, url, log }) {
             kit = kitSummary(report);
         }
     }
+    try {
+        const settingsFile = join(process.env.HAVOK_HOME || join(homedir(), '.claude'), 'settings.json');
+        const fwd = (s) => s.split(String.fromCharCode(92)).join('/');
+        const text = existsSync(settingsFile) ? readFileSync(settingsFile, 'utf8') : '';
+        if (text.includes(fwd(join(brain, 'hooks', 'pre-turn.mjs'))) && !text.includes(fwd(join(brain, 'hooks', 'session-settings.mjs'))))
+            runNode(brain, cenv, 'install-hook.mjs');
+    }
+    catch { }
     return { status: 'updated', from, to, summary: notes, kit, kitNote };
 }
 const renamed = (last) => (compareVersions(last.from, '0.4.90') < 0 && compareVersions(last.to, '0.4.90') >= 0

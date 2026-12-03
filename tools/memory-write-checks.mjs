@@ -1,3 +1,4 @@
+import { unsafeRulePattern } from './rule-pattern.mjs';
 export const DESC_MIN = 60;
 export const BODY_MIN = 100;
 export function writeChecks({ head = '', body = '', desc = '' } = {}) {
@@ -8,6 +9,10 @@ export function writeChecks({ head = '', body = '', desc = '' } = {}) {
     if (!/^\s*asserted:\s*["']?\d{4}-\d{2}-\d{2}/m.test(head)) {
         return { refuse: { error: 'missing asserted date', detail: 'add "asserted: YYYY-MM-DD" under metadata: the date the fact was written (and "updated:" when it changes).' } };
     }
+    const when = (/^\s*rule_when\s*:\s*(.*)$/m.exec(head) || [])[1];
+    const unsafe = when ? unsafeRulePattern(when.trim().replace(/^["']|["']$/g, '')) : '';
+    if (unsafe)
+        return { refuse: { error: 'unsafe rule_when', detail: unsafe } };
     const text = String(body || '').replace(/\[\[[^\]]*\]\]/g, ' ').replace(/[#*>`_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (text.length < BODY_MIN) {
         return { refuse: { error: 'thin body', detail: `the body must state the fact, its source, where it applies and why (at least ${BODY_MIN} characters of text; this one has ${text.length}).` } };

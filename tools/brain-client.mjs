@@ -454,6 +454,10 @@ else if (cmd === 'write') {
             + 'The write was validated before it landed, so nothing is half-written. Fix it and run again.' + NL);
         process.exit(1);
     }
+    if (r.pending) {
+        process.stdout.write('kept for review, not written yet: ' + r.slug + ' (' + r.pending + '). ' + (r.detail || '') + NL);
+        process.exit(0);
+    }
     process.stdout.write((r.updated ? 'updated ' : 'wrote ') + r.slug + (r.queued
         ? ' on the server. Indexing and the git backup run there in the background, a few seconds.'
         : ', indexed, index now ' + r.v) + NL);
@@ -589,6 +593,60 @@ else if (cmd === 'context') {
         'Do not use ' + app + '\'s own memory feature.', ''] : [];
     process.stdout.write([...head, global.trim(), ...(machine.trim() ? ['', machine.trim()] : []), ''].join(NL));
 }
+else if (cmd === 'pending') {
+    const sub = arg || 'list';
+    const id = process.argv[4] || '';
+    if (sub === 'list') {
+        const r = call('/memory-pending');
+        if (!r || r.error) {
+            process.stderr.write('REFUSED: ' + ((r && (r.detail || r.error)) || 'the brain server did not answer') + NL);
+            process.exit(1);
+        }
+        if (!r.pending.length)
+            process.stdout.write('nothing waits for review' + NL);
+        for (const p of r.pending)
+            process.stdout.write(p.id + '  ' + p.slug + '  from ' + p.machine + (p.by && p.by.name ? ' (' + p.by.name + ')' : '') + '  ' + String(p.at).slice(0, 16) + NL);
+    }
+    else if (sub === 'show') {
+        const r = call('/memory-pending/' + encodeURIComponent(id));
+        if (!r || r.error) {
+            process.stderr.write('REFUSED: ' + ((r && (r.detail || r.error)) || 'the brain server did not answer') + NL);
+            process.exit(1);
+        }
+        process.stdout.write('from ' + r.machine + ' at ' + r.at + NL + r.text + NL);
+    }
+    else if (sub === 'approve') {
+        const p = call('/memory-pending/' + encodeURIComponent(id));
+        if (!p || p.error) {
+            process.stderr.write('REFUSED: ' + ((p && (p.detail || p.error)) || 'the brain server did not answer') + NL);
+            process.exit(1);
+        }
+        const r = call('/memory', { method: 'POST', body: { slug: p.slug, content: p.text, by: { ...whoAmI({ app: true }), approvedFrom: p.machine } }, timeoutSec: 300 });
+        if (!r || !r.ok || r.pending) {
+            process.stderr.write('REFUSED: ' + ((r && (r.detail || r.error)) || 'the brain server did not answer') + NL + 'The pending copy is kept.' + NL);
+            process.exit(1);
+        }
+        call('/memory-pending/' + encodeURIComponent(id), { method: 'DELETE' });
+        process.stdout.write('approved: ' + (r.updated ? 'updated ' : 'wrote ') + p.slug + ' (from ' + p.machine + ')' + NL);
+    }
+    else if (sub === 'reject') {
+        const why = process.argv.slice(5).join(' ').trim();
+        if (!why) {
+            process.stderr.write('usage: brain-client.mjs pending reject <id> "<why>"' + NL);
+            process.exit(2);
+        }
+        const r = call('/memory-pending/' + encodeURIComponent(id), { method: 'DELETE' });
+        if (!r || r.error) {
+            process.stderr.write('REFUSED: ' + ((r && (r.detail || r.error)) || 'the brain server did not answer') + NL);
+            process.exit(1);
+        }
+        process.stdout.write('rejected ' + id + ': ' + why + NL);
+    }
+    else {
+        process.stderr.write('usage: brain-client.mjs pending [list] | show <id> | approve <id> | reject <id> "<why>"' + NL);
+        process.exit(2);
+    }
+}
 else if (cmd === 'grep') {
     const i = process.argv.indexOf('--limit');
     const limit = i > 0 ? Number(process.argv[i + 1]) || 20 : 20;
@@ -680,4 +738,14 @@ else {
         'Server URL: ' + URL_BASE + '  (override with HAVOK_SERVER_URL)',
         '',
     ].join('\n'));
+}
+import { readFileSync as __agentKeyRead } from 'node:fs';
+function agentKeyHeader(agent) {
+    try {
+        const k = __agentKeyRead((process.env.USERPROFILE || process.env.HOME || '') + '/.claude/havok-mail/agent-keys/' + String(agent || '').split('@')[0].toLowerCase() + '.key', 'utf8').trim();
+        return k ? { 'x-agent-key': k } : {};
+    }
+    catch {
+        return {};
+    }
 }

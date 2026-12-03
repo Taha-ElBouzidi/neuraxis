@@ -5,9 +5,9 @@ type: reference
 metadata:
   type: reference
   asserted: 2026-11-10
-  updated: 2026-11-13
-  kit_version: 2
-  kit_hash: eeddc9ae4419162a
+  updated: 2026-11-16
+  kit_version: 3
+  kit_hash: 8ca3abdc0cc94c3d
 ---
 
 # How to create an agent or a sub-agent
@@ -37,6 +37,10 @@ person in one line, with who it will answer to, before you set anything up.
 3. Start it in a terminal that names it. The script prints both ways: in PowerShell
    `$env:HAVOK_MOD_AGENT = '<name>'; claude`, or a Windows Terminal profile with that command line (Settings, Add a
    new profile), so the person can open it from the terminal's menu. Start it in the folder where its work lives.
+   Its icon comes by itself: when the assistant registers its terminal profile, `node tools/agent-icon.mjs apply
+   <name> --name "<Name>"` draws its own celestial body (a planet, moon, comet and so on, with a small sign of its job)
+   in a colour no other assistant uses, sets it as the profile's icon and tab colour, and keeps the emoji if it cannot
+   (it needs Edge or Chrome to draw). Run that command yourself to do it at once.
 4. In its first conversation, write its context with the person: what it is for, in one line, whom it answers to
    (the agent above it, or the person), and the few facts it needs on every step (template:
    `kit/files/context-templates/agent.md`, method [[reference_how_to_write_a_context]]). It keeps it with its

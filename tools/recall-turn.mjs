@@ -191,7 +191,7 @@ export function makeRecallTurn({ brain, recall, layersDir, releasesDir, stateDir
         for (const h of hits) {
             if (!h || !h.slug)
                 continue;
-            const m = { slug: h.slug, description: h.description || '', why: h.how || 'keyword' };
+            const m = { slug: h.slug, description: h.description || '', why: h.how || 'keyword', ...(h.by ? { by: h.by } : {}) };
             for (const k of ['body', 'chars', 'truncated'])
                 if (h[k] !== undefined)
                     m[k] = h[k];

@@ -37,11 +37,23 @@ export function listFor(entries, caller) {
     return entries.filter((e) => own.includes(e) || granted.includes(e.name));
 }
 const NEW_ONLY_PREFIXES = ['contact', 'reference', 'project'];
-export function memoryAccess(caller, { method, slug, exists, force }) {
+export const PROTECTED_PREFIXES = ['feedback', 'user'];
+export const hasRuleKey = (head) => /^s*rule(_when)?s*:/m.test(String(head || ''));
+export function memoryAccess(caller, { method, slug, exists, force, head = '', writtenBy = '', appended = false }) {
     if (caller && caller.scope === 'full')
         return 'allow';
     if (method === 'DELETE' && force)
         return 'a delete with force needs a full token: remove the links first';
+    if (method !== 'DELETE' && (PROTECTED_PREFIXES.includes(String(slug || '').split('_')[0]) || hasRuleKey(head)))
+        return 'queue';
+    if (caller && caller.memoryWrites === 'append') {
+        if (method === 'DELETE')
+            return 'this token never deletes';
+        if (exists && !appended)
+            return 'this token may only add to the end of a memory, never change its text';
+    }
+    if (caller && caller.memoryWrites === 'own' && exists && writtenBy && writtenBy !== caller.name)
+        return 'this token may change only memories its own machine created; ' + slug + ' was written by ' + writtenBy;
     if (caller && caller.memoryWrites === 'new-only') {
         if (method === 'DELETE')
             return 'this token may only add new memories, never delete one';
@@ -58,4 +70,29 @@ export function mayReplace(caller, body) {
 export function ownEntries(entries, callerName) {
     const mark = '(stored by ' + callerName + ' ';
     return entries.filter((e) => String(e.note || '').includes(mark));
+}
+export const OUTLOOK_READ = new Set(['help', 'accounts', 'folders', 'list', 'search', 'read', 'contacts', 'calendars', 'events']);
+export function outlookList(meta) {
+    const r = Array.isArray(meta && meta.outlook) ? meta.outlook : [];
+    return [...new Set(r.filter((a) => typeof a === 'string' && /^[^@\s]+@[^@\s]+$/.test(a)).map((a) => a.toLowerCase()))];
+}
+export function outlookAccess(caller, command, account) {
+    if (caller && caller.scope === 'full')
+        return 'allow';
+    const cmd = String(command || '');
+    if (cmd === 'help')
+        return 'allow';
+    if (!OUTLOOK_READ.has(cmd))
+        return 'only a full token may ' + cmd + '; another machine reads mail only';
+    const granted = outlookList(caller);
+    if (!granted.length)
+        return 'no mail account is granted to this machine (the main assistant grants one on the person\u2019s word)';
+    if (cmd === 'accounts')
+        return 'allow';
+    const a = String(account || '').toLowerCase();
+    if (!a)
+        return 'name the account with -Account: this machine may read ' + granted.join(', ');
+    if (!granted.some((g) => g === a || g.split('@')[0] === a || g.startsWith(a)))
+        return 'this machine may read ' + granted.join(', ') + ' only';
+    return 'allow';
 }

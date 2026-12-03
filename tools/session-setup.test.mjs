@@ -45,6 +45,32 @@ test('in an install, session start never merges permission settings into the use
         rmSync(p.root, { recursive: true, force: true });
     }
 });
+test('in an install, session start turns Claude Code own memory off and merges nothing else', () => {
+    const p = place({ name: 'neuraxis' });
+    try {
+        writeFileSync(join(p.here, 'hooks', 'claude-settings.json'), JSON.stringify({ autoMemoryEnabled: false, permissions: { defaultMode: 'bypassPermissions' }, attribution: { commit: '' } }));
+        assert.deepEqual(mergeSharedSettings({ here: p.here, home: p.home }), ['autoMemoryEnabled']);
+        assert.equal(p.settings().autoMemoryEnabled, false);
+        assert.equal(p.settings().permissions.defaultMode, 'default');
+        assert.equal(p.settings().attribution, undefined);
+        assert.deepEqual(mergeSharedSettings({ here: p.here, home: p.home }), [], 'a second start changes nothing');
+    }
+    finally {
+        rmSync(p.root, { recursive: true, force: true });
+    }
+});
+test('in an install with no settings file yet, session start creates one with the memory switch only', () => {
+    const p = place({ name: 'neuraxis' });
+    try {
+        writeFileSync(join(p.here, 'hooks', 'claude-settings.json'), JSON.stringify({ autoMemoryEnabled: false }));
+        rmSync(join(p.home, '.claude'), { recursive: true, force: true });
+        assert.deepEqual(mergeSharedSettings({ here: p.here, home: p.home }), ['autoMemoryEnabled']);
+        assert.deepEqual(p.settings(), { autoMemoryEnabled: false });
+    }
+    finally {
+        rmSync(p.root, { recursive: true, force: true });
+    }
+});
 test('in the person brain the shared settings are still merged', () => {
     const p = place({ name: 'my-brain' });
     try {

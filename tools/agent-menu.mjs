@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync, renameSync, statSync, existsSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, statSync, existsSync, copyFileSync, mkdirSync, readdirSync, openSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -278,12 +279,47 @@ export function registerAgent({ home = homedir(), machine = machineName(), slug,
     const l = launchFor(launcher, a);
     return changeMenu(file, (s) => register(s, { ...a, commandline: l.commandline, startingDirectory: l.startingDirectory }));
 }
+export function iconNeeded(s, guid) {
+    const p = (s?.profiles?.list || []).find((x) => sameGuid(x.guid, guid));
+    if (!p)
+        return 'no profile';
+    if (/\.(ico|png|svg)$/i.test(String(p.icon || '')) && existsSync(p.icon))
+        return '';
+    return 'emoji';
+}
+function startIcon({ slug, name, guid, file }) {
+    let s;
+    try {
+        s = readSettings(file).s;
+    }
+    catch {
+        return 'settings unreadable';
+    }
+    const need = iconNeeded(s, guid);
+    if (need !== 'emoji')
+        return need || 'has its icon';
+    const out = process.env.AGENT_ICON_DIR || join(dirname(dirname(fileURLToPath(import.meta.url))), '.agent-icons');
+    try {
+        if (Date.now() - statSync(join(out, 'failed-' + slug)).mtimeMs < 24 * 3600 * 1000)
+            return 'failed within a day, emoji kept';
+    }
+    catch { }
+    const tool = join(dirname(fileURLToPath(import.meta.url)), 'agent-icon.mjs');
+    mkdirSync(out, { recursive: true });
+    const log = openSync(join(out, 'apply-' + slug + '.log'), 'a');
+    const c = spawn(process.execPath, [tool, 'apply', slug, '--name', name], { detached: true, windowsHide: true, stdio: ['ignore', log, log] });
+    c.unref();
+    return 'making it in the background';
+}
 async function main() {
     const [cmd, who, ...rest] = process.argv.slice(2);
     const opt = (k) => { const i = rest.indexOf(`--${k}`); return i >= 0 ? rest[i + 1] : undefined; };
     const file = menuPath();
     if (cmd === 'register') {
-        console.log(JSON.stringify(registerAgent({ slug: who, name: opt('name'), session: opt('session'), cwd: opt('cwd') || '', icon: opt('icon'), color: opt('color'), file })));
+        const r = registerAgent({ slug: who, name: opt('name'), session: opt('session'), cwd: opt('cwd') || '', icon: opt('icon'), color: opt('color'), file });
+        if (r.ok && r.guid && !process.env.HAVOK_NO_AGENT_ICON)
+            r.icon = startIcon({ slug: who, name: opt('name'), guid: r.guid, file });
+        console.log(JSON.stringify(r));
         return;
     }
     if (cmd === 'list') {

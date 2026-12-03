@@ -71,7 +71,7 @@ async function call(svc, agent, method, path, body, fetchImpl = fetch, ms = CALL
     try {
         const r = await fetchImpl(svc.url + path, {
             method, signal: AbortSignal.timeout(ms),
-            headers: { authorization: 'Bearer ' + svc.token, 'x-agent': agent, 'content-type': 'application/json', ...(APP ? { 'x-agent-app': APP } : {}) },
+            headers: { authorization: 'Bearer ' + svc.token, 'x-agent': agent, ...agentKeyHeader(agent), 'content-type': 'application/json', ...(APP ? { 'x-agent-app': APP } : {}) },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
         let json = {};
@@ -179,4 +179,14 @@ export function nodeOk(version = process.versions.node) {
     if (maj === 22)
         return min >= 13;
     return false;
+}
+import { readFileSync as __agentKeyRead } from 'node:fs';
+function agentKeyHeader(agent) {
+    try {
+        const k = __agentKeyRead((process.env.USERPROFILE || process.env.HOME || '') + '/.claude/havok-mail/agent-keys/' + String(agent || '').split('@')[0].toLowerCase() + '.key', 'utf8').trim();
+        return k ? { 'x-agent-key': k } : {};
+    }
+    catch {
+        return {};
+    }
 }

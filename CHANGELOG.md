@@ -2,6 +2,20 @@
 
 Neuraxis (called Infinite Context until 0.4.107): a lasting memory for your AI assistant.
 
+## 0.4.118
+
+- **Claude Code's own memory stays off at every session start.** `node tools/install-hook.mjs` now also registers a
+  session-start hook (`hooks/session-settings.mjs`) that applies `hooks/claude-settings.json` to
+  `~/.claude/settings.json` each time a session starts: in an install it sets only `"autoMemoryEnabled": false` and
+  touches no other setting, so every memory lives in this repository's `memory/` folder (one memory, not two). If the
+  key is changed back by hand or by another tool, the next session start turns it off again. An existing install gets the
+  hook by running `node tools/install-hook.mjs` once; otherwise the next automatic update after this one adds it
+  where the Claude Code recall hook is registered.
+- **Every assistant gets its own icon.** `node tools/agent-icon.mjs apply <name> --name "<Name>"` draws the assistant
+  as a celestial body (one of twelve kinds, with a small sign of its job) in a colour no other assistant uses, as SVG,
+  PNG and ICO, and sets it as its Windows Terminal profile's icon and tab colour. It runs by itself when an assistant
+  registers its profile; without Edge or Chrome the emoji stays and the reason is printed.
+
 ## 0.4.117
 
 - **Full-text search and the memory manual from anywhere.** `node tools/brain-client.mjs grep "<text>"` searches the

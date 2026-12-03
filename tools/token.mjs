@@ -90,6 +90,32 @@ else if (cmd === 'grant' || cmd === 'ungrant') {
     save(db);
     console.log((cmd === 'grant' ? 'granted ' : 'took back ') + secret + (cmd === 'grant' ? ' to ' : ' from ') + name + ' (' + n + ' token(s)); it may now read: ' + (Object.values(db).find((m) => m.name === name).read.join(', ') || 'nothing'));
 }
+else if (cmd === 'grant-outlook' || cmd === 'ungrant-outlook') {
+    const account = String(process.argv[4] || '').toLowerCase();
+    if (!name || !/^[^@\s]+@[^@\s]+$/.test(account)) {
+        console.log('usage: node tools/token.mjs ' + cmd + ' <NAME> <mail address>');
+        process.exit(1);
+    }
+    const db = load();
+    let n = 0;
+    for (const meta of Object.values(db)) {
+        if (meta.name !== name)
+            continue;
+        const list = new Set(Array.isArray(meta.outlook) ? meta.outlook : []);
+        if (cmd === 'grant-outlook')
+            list.add(account);
+        else
+            list.delete(account);
+        meta.outlook = [...list];
+        n++;
+    }
+    if (!n) {
+        console.log('no token found for ' + name);
+        process.exit(1);
+    }
+    save(db);
+    console.log((cmd === 'grant-outlook' ? 'granted reading ' : 'took back ') + account + ' for ' + name + ' (' + n + ' token(s))');
+}
 else if (cmd === 'revoke') {
     if (!name) {
         console.log('usage: node tools/token.mjs revoke <NAME>');

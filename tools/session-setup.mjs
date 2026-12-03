@@ -8,13 +8,19 @@ export function isInstall(dir) {
         return false;
     }
 }
+export const PUBLIC_SETTING_KEYS = ['autoMemoryEnabled'];
 export function mergeSharedSettings({ here, home }) {
-    if (isInstall(here))
-        return [];
-    const shared = JSON.parse(readFileSync(resolve(here, 'hooks', 'claude-settings.json'), 'utf8'));
-    if (!readFileSync(resolve(here, 'hooks', 'hooks.json'), 'utf8').includes('PreCompact'))
+    const install = isInstall(here);
+    let shared = JSON.parse(readFileSync(resolve(here, 'hooks', 'claude-settings.json'), 'utf8'));
+    if (install)
+        shared = Object.fromEntries(Object.entries(shared).filter(([k]) => PUBLIC_SETTING_KEYS.includes(k)));
+    if (!install && !readFileSync(resolve(here, 'hooks', 'hooks.json'), 'utf8').includes('PreCompact'))
         delete shared.autoCompactWindow;
     const settingsPath = resolve(home, '.claude', 'settings.json');
+    if (install && !existsSync(settingsPath)) {
+        mkdirSync(resolve(home, '.claude'), { recursive: true });
+        writeFileSync(settingsPath, '{}', 'utf8');
+    }
     const raw = readFileSync(settingsPath, 'utf8');
     const s = JSON.parse(raw);
     const changed = [];
@@ -32,7 +38,7 @@ export function mergeSharedSettings({ here, home }) {
         }
     };
     merge(s, shared, '');
-    if (s.autoCompactWindow === 300000 && !('autoCompactWindow' in shared)) {
+    if (!install && s.autoCompactWindow === 300000 && !('autoCompactWindow' in shared)) {
         delete s.autoCompactWindow;
         changed.push('autoCompactWindow removed');
     }

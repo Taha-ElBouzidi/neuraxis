@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writerMap } from './memory-pending.mjs';
+const HOME = String(process.env.HAVOK_HOME_MACHINE || process.env.COMPUTERNAME || '').toUpperCase();
 import { Worker } from 'node:worker_threads';
 import { terms as qterms } from './tokenize.mjs';
 export const SHORT_FOLLOW_UP = 25;
@@ -390,6 +392,7 @@ export function makeRecall({ brain, getEmbedder, indexVersion }) {
                 direct: !linked.has(slug) && !viaContext.has(slug),
                 match: matchOf(slug),
                 description: kw.descriptions[slug] || '',
+                ...(() => { const w = writerMap(BRAIN).get(slug); return w && w.toUpperCase() !== HOME ? { by: w } : {}; })(),
             };
             if (bodyChars > 0 && rank < BODY_HITS) {
                 try {

@@ -9,6 +9,7 @@ import { CONTEXT_CHARS, contextMessage, prepareQueries, translateSync } from '..
 import { reportFailure } from '../tools/brain-recover.mjs';
 const PUBLIC_NAME = /^(neuraxis|infinite-context)$/;
 import { execFileSync as execFileSyncRaw, spawn } from 'node:child_process';
+import { unsafeRulePattern } from '../tools/rule-pattern.mjs';
 let DEADLINE_HIT = false;
 function execFileSync(file, args, opts = {}) {
     const left = msLeft();
@@ -823,7 +824,8 @@ try {
         if (rulesFromCache)
             out.push('(brain rules from this machine\'s last copy: the brain server did not answer this turn.)');
         const matchesTopic = (r) => { if (!r.when)
-            return true; try {
+            return true; if (unsafeRulePattern(r.when))
+            return false; try {
             return new RegExp(r.when, 'i').test(prompt);
         }
         catch {
@@ -1016,7 +1018,7 @@ try {
             for (const h of hits) {
                 if (again.includes(h.slug))
                     continue;
-                out.push(`- [${h.how}] ${h.slug}: ${cut(h.description, 60)}`);
+                out.push(`- [${h.how}] ${h.slug}: ${cut(h.description, 60)}${h.by ? ` (written on ${h.by})` : ""}`);
                 const p = memPath(h.slug);
                 if (existsSync(p))
                     continue;

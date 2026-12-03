@@ -13,6 +13,9 @@ const SETTINGS = join(CONFIG_DIR, 'settings.json');
 const HOOK_PATH = join(BRAIN, 'hooks', 'pre-turn.mjs').split(BS).join('/');
 const COMMAND = 'node "' + HOOK_PATH + '"';
 const TIMEOUT = 10;
+const SESSION_PATH = join(BRAIN, 'hooks', 'session-settings.mjs').split(BS).join('/');
+const SESSION_COMMAND = 'node "' + SESSION_PATH + '"';
+const SESSION_SHIPPED = existsSync(join(BRAIN, 'hooks', 'session-settings.mjs')) && existsSync(join(BRAIN, 'hooks', 'claude-settings.json'));
 let settings = {};
 let existed = false;
 if (existsSync(SETTINGS)) {
@@ -42,6 +45,8 @@ for (const entry of list) {
             otherBrains.push(c);
     }
 }
+const startList = Array.isArray(settings.hooks.SessionStart) ? settings.hooks.SessionStart : [];
+const sessionWired = !SESSION_SHIPPED || startList.some((e) => ((e && e.hooks) || []).some((h) => String((h && h.command) || '').includes(SESSION_PATH)));
 if (process.argv.includes('--remove')) {
     if (!existed) {
         say('no settings.json: nothing to remove');
@@ -55,6 +60,13 @@ if (process.argv.includes('--remove')) {
         if (hooks.length)
             kept.push({ ...entry, hooks });
     }
+    const keptStart = [];
+    for (const entry of startList) {
+        const hooks = ((entry && entry.hooks) || []).filter((h) => { const mine = String((h && h.command) || '').includes(SESSION_PATH); if (mine)
+            removed++; return !mine; });
+        if (hooks.length)
+            keptStart.push({ ...entry, hooks });
+    }
     if (!removed) {
         say('this brain’s recall hook is not registered: nothing to remove');
         process.exit(0);
@@ -64,6 +76,10 @@ if (process.argv.includes('--remove')) {
         settings.hooks.UserPromptSubmit = kept;
     else
         delete settings.hooks.UserPromptSubmit;
+    if (keptStart.length)
+        settings.hooks.SessionStart = keptStart;
+    else
+        delete settings.hooks.SessionStart;
     writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + NL, 'utf8');
     say('removed the recall hook of ' + BRAIN + ' (a copy is in ' + SETTINGS + '.before-havok-remove). Restart the session.');
     process.exit(0);
@@ -71,9 +87,11 @@ if (process.argv.includes('--remove')) {
 say('brain    : ' + BRAIN);
 say('settings : ' + SETTINGS + (existed ? '' : '  (does not exist yet)'));
 say('wired    : ' + (wiredHere ? 'YES, to this brain' : 'NO'));
+if (SESSION_SHIPPED)
+    say('session  : ' + (sessionWired ? 'YES, Claude Code memory kept off at every session start' : 'NO'));
 for (const c of otherBrains)
     say('  WARNING: also registered to a DIFFERENT brain: ' + c);
-if (wiredHere && !otherBrains.length) {
+if (wiredHere && sessionWired && !otherBrains.length) {
     say('');
     say('Nothing to do. Recall will load on the next session start.');
     process.exit(0);
@@ -88,9 +106,15 @@ if (otherBrains.length) {
     say('Leaving the other registration alone: removing it is a judgement call, not a repair.');
     say('If this machine should only use this brain, delete that entry by hand.');
 }
-if (!wiredHere) {
-    list.push({ hooks: [{ type: 'command', command: COMMAND, timeout: TIMEOUT }] });
-    settings.hooks.UserPromptSubmit = list;
+if (!wiredHere || !sessionWired) {
+    if (!wiredHere) {
+        list.push({ hooks: [{ type: 'command', command: COMMAND, timeout: TIMEOUT }] });
+        settings.hooks.UserPromptSubmit = list;
+    }
+    if (!sessionWired) {
+        startList.push({ hooks: [{ type: 'command', command: SESSION_COMMAND, timeout: TIMEOUT }] });
+        settings.hooks.SessionStart = startList;
+    }
     if (existed) {
         const bak = SETTINGS + '.before-havok-hook';
         copyFileSync(SETTINGS, bak);
@@ -101,7 +125,10 @@ if (!wiredHere) {
         mkdirSync(CONFIG_DIR, { recursive: true });
     }
     writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + NL, 'utf8');
-    say('registered UserPromptSubmit: ' + COMMAND);
+    if (!wiredHere)
+        say('registered UserPromptSubmit: ' + COMMAND);
+    if (!sessionWired)
+        say('registered SessionStart: ' + SESSION_COMMAND);
     say('');
     say('A running session loads hooks at start, so restart the session before expecting recall.');
 }

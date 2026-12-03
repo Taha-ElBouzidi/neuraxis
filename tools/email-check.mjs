@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 const file = process.argv[2];
 if (!file) {
     process.stderr.write('usage: node tools/email-check.mjs <draft.txt> [--first]\n');
@@ -20,6 +23,10 @@ if (isHtml) {
     const stuckTables = (source.match(/<\/table>\s*<table\b/gi) || []).length;
     const kb = Math.round(Buffer.byteLength(source, 'utf8') / 1024);
     htmlChecks.push(['one style per tag', doubleStyle.length === 0, doubleStyle.length ? doubleStyle.length + ' tag(s) with two style attributes (Outlook keeps one): ' + doubleStyle[0].slice(0, 80) : 'ok'], ['no border="1"', borderOne.length === 0, borderOne.length ? borderOne.length + ' table(s) with a border attribute; use border="0" and a 1px solid #999999 border on each cell' : 'ok'], ['paragraph margins', bareP.length === 0, bareP.length ? bareP.length + ' <p> with no margin in its style (they run together in Outlook); use margin:0 0 12pt 0' : 'ok'], ['bordered cells', cellNoBorder.length === 0, cellNoBorder.length ? cellNoBorder.length + ' table cell(s) with no border in the style: ' + cellNoBorder[0].slice(0, 80) : 'ok'], ['table spacing', stuckTables === 0, stuckTables ? stuckTables + ' place(s) where a table follows a table directly; put the SPACER block from tools/email-blocks.html between them' : 'ok'], ['size', kb <= 100, kb + ' KB (Gmail clips messages over about 100 KB)']);
+    const c = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'contrast-check.mjs'), file, '--schemes', 'light'], { encoding: 'utf8', windowsHide: true, timeout: 120000 });
+    const faint = String(c.stdout || '').split(/\r?\n/).filter((l) => l.startsWith('FAIL  ')).map((l) => l.slice(6).replace(/^light: /, ''));
+    htmlChecks.push(['text contrast', c.status !== 1,
+        c.status === 1 ? faint.length + ' text(s) too faint: ' + faint.slice(0, 3).join('; ') : c.status === 0 ? 'ok' : 'not checked (' + String(c.stdout || c.stderr || 'no answer').trim().slice(0, 80) + ')']);
 }
 const raw = isHtml
     ? source.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|li|h\d)>/gi, '\n\n')

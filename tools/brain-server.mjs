@@ -1,4 +1,5 @@
 import { writeChecks } from './memory-write-checks.mjs';
+import { savePending, listPending, readPending, removePending, firstWriter } from './memory-pending.mjs';
 import { nearDescriptions, SAME as SAME_DESCRIPTION } from './description-near.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync, statSync, readdirSync, rmSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { homedir, networkInterfaces, hostname } from 'node:os';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { execFileSync, execFile, spawn } from 'node:child_process';
 import { withBrainLock } from './brain-git-lock.mjs';
-import { vaultAccess, mayReplace, ownEntries, memoryAccess, readList, listFor } from './vault-access.mjs';
+import { vaultAccess, mayReplace, ownEntries, memoryAccess, readList, listFor, outlookAccess } from './vault-access.mjs';
 import { memoryAppRefusal } from './memory-app-block.mjs';
 import { grepMemories, memoryManual } from './memory-grep.mjs';
 import { makeRecall, SHORT_FOLLOW_UP } from './recall-core.mjs';
@@ -586,11 +587,28 @@ const handler = async (req, res) => {
             });
             return res.end(body);
         }
+        if (path === '/memory-pending' || path.startsWith('/memory-pending/')) {
+            if (caller.scope !== 'full')
+                return json(res, 403, { error: 'not allowed', detail: 'only a full token reviews pending memories' });
+            const pid = decodeURIComponent(path.slice('/memory-pending/'.length));
+            if (path === '/memory-pending' && req.method === 'GET')
+                return json(res, 200, { pending: listPending(BRAIN) });
+            if (req.method === 'GET') {
+                const r = readPending(BRAIN, pid);
+                return r ? json(res, 200, r) : json(res, 404, { error: 'no pending memory ' + pid });
+            }
+            if (req.method === 'DELETE') {
+                const ok = removePending(BRAIN, pid);
+                audit('MEMORY-PENDING-DROPPED ' + ip + ' ' + caller.name + ' ' + pid);
+                return ok ? json(res, 200, { dropped: pid }) : json(res, 404, { error: 'no pending memory ' + pid });
+            }
+            return json(res, 405, { error: 'GET or DELETE' });
+        }
         if (path === '/memory-grep' && req.method === 'GET') {
-            const out = grepMemories(join(BRAIN, 'memory'), url.searchParams.get('q'), { limit: url.searchParams.get('limit') });
+            const out = await grepMemories(join(BRAIN, 'memory'), url.searchParams.get('q'), { limit: url.searchParams.get('limit') });
             if (out.error)
                 return json(res, 400, { error: out.error });
-            audit('MEMORY-GREP ' + ip + ' ' + caller.name + ' hits=' + out.total);
+            audit('MEMORY-GREP ' + ip + ' ' + caller.name + ' hits=' + out.total + (out.timedOut ? ' timed-out' : ''));
             return json(res, 200, out);
         }
         if (path === '/manual' && req.method === 'GET') {
@@ -734,7 +752,27 @@ const handler = async (req, res) => {
                 audit('MEMORY-WRITE-REFUSED-APP ' + ip + ' ' + caller.name + ' ' + slug + ' ' + appRefusal.app);
                 return json(res, 403, { error: 'not allowed', detail: appRefusal.text });
             }
-            const mAccess = memoryAccess(caller, { method: 'POST', slug, exists: existed, force: false });
+            const mAccess = memoryAccess(caller, { method: 'POST', slug, exists: existed, force: false, head, writtenBy: existed ? firstWriter(BRAIN, slug) : '', appended: existed && (() => { try {
+                    const old = readFileSync(file, 'utf8').replace(/\s+$/, '');
+                    return fm.startsWith(old);
+                }
+                catch {
+                    return false;
+                } })() });
+            if (mAccess === 'queue') {
+                const pid = savePending(BRAIN, { slug, text: fm, machine: caller.name, by: body.by || {} });
+                audit('MEMORY-WRITE-QUEUED ' + ip + ' ' + caller.name + ' ' + slug + ' ' + pid);
+                let to = '';
+                try {
+                    const c = JSON.parse(readFileSync(join(BRAIN, 'brain.json'), 'utf8'));
+                    to = String(c.memoryReviewTo || c.alertsTo || '');
+                }
+                catch { }
+                if (to)
+                    sendSystemMessage({ token: TOKEN, to, key: 'memory-review-' + pid, messagesUrl: messagesUrlOf(BRAIN),
+                        text: 'A memory waits for your review: ' + slug + ' from ' + caller.name + ' (a feedback or user memory, or one with a rule key, from a token that is not full). Read it: node tools/brain-client.mjs pending show ' + pid + '. Then pending approve ' + pid + ' or pending reject ' + pid + ' "<why>".' }).catch(() => { });
+                return json(res, 202, { ok: true, pending: pid, slug, detail: 'a feedback or user memory, or a rule, from this machine is reviewed by the main assistant before it enters the brain; it is kept, not lost' });
+            }
             if (mAccess !== 'allow') {
                 audit('MEMORY-WRITE-REFUSED ' + ip + ' ' + caller.name + ' ' + slug + ' scope: ' + mAccess);
                 return json(res, 403, { error: 'not allowed', detail: mAccess });
@@ -776,7 +814,7 @@ const handler = async (req, res) => {
                 audit('MEMORY-DELETE-REFUSED-APP ' + ip + ' ' + caller.name + ' ' + slug + ' ' + appRefusal.app);
                 return json(res, 403, { error: 'not allowed', detail: appRefusal.text });
             }
-            const dAccess = memoryAccess(caller, { method: 'DELETE', slug, exists: true, force: !!body.force });
+            const dAccess = memoryAccess(caller, { method: 'DELETE', slug, exists: true, force: !!body.force, writtenBy: firstWriter(BRAIN, slug) });
             if (dAccess !== 'allow') {
                 audit('MEMORY-DELETE-REFUSED ' + ip + ' ' + caller.name + ' ' + slug + ' scope: ' + dAccess);
                 return json(res, 403, { error: 'not allowed', detail: dAccess });
@@ -1149,6 +1187,12 @@ function distFiles() {
                 list.push(d + '/' + n);
         }
     }
+    try {
+        for (const n of readdirSync(join(BRAIN, 'fleet', 'agent-icons')))
+            if (/\.(svg|json)$/.test(n))
+                list.push('fleet/agent-icons/' + n);
+    }
+    catch { }
     list.push(...servedLayerFiles(BRAIN));
     return list;
 }

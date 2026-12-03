@@ -112,7 +112,8 @@ Claude Code:
 node tools/install-hook.mjs
 ```
 
-Check: the output contains `registered UserPromptSubmit` or `wired : YES`. It backs up `~/.claude/settings.json`
+Check: the output contains `registered UserPromptSubmit` or `wired : YES`, and `registered SessionStart` or a
+`session` line saying YES (the session-start hook that keeps Claude Code's own memory off, step 4.3). It backs up `~/.claude/settings.json`
 first. A session restart is needed.
 
 Any other assistant (and Claude Code too, if they use others beside it):
@@ -141,9 +142,11 @@ The assistant's own built-in memory must be off, or two stores drift apart and o
 
 - Claude Code: look at what `~/.claude/projects/<project>/memory/` holds; copy it somewhere safe; move every fact
   worth keeping into `memory/` here as its own file; back up `~/.claude/settings.json` and add
-  `"autoMemoryEnabled": false`, keeping every other setting; replace the built-in `MEMORY.md` with a four-line
+  `"autoMemoryEnabled": false`, keeping every other setting (the session-start hook registered in 4.2 sets this key at
+  every session start from `hooks/claude-settings.json`, and touches no other setting); replace the built-in `MEMORY.md` with a four-line
   pointer to this repository ("This local memory is intentionally empty ... All memory lives in <path> ... Do not
-  write memories here."). Setting the key back to `true` undoes it.
+  write memories here."). To undo it, `node tools/install-hook.mjs --remove`
+  (it removes both hooks), then set the key back to `true`.
 - Codex: `setup-codex.mjs` switches its memories off in `config.toml`; in the Codex desktop app, Settings,
   Personalization, memories off.
 - Others: tell the person where their assistant keeps its own memory and ask them to turn it off.
@@ -221,7 +224,8 @@ do is said plainly, with what the person can do about it.
 2. **Asked first.** The eight questions of section 3, and their answers written down in your reply.
 3. **Memory folder.** `init` ran; `index/` built; meaning recall ON, or OFF with the reason said.
 4. **Recall wired.** A test prompt in a new session shows a recall block (`BRAIN RECALL:`), in each assistant set up.
-5. **One memory.** The assistant's own memory is off (4.3).
+5. **One memory.** The assistant's own memory is off (4.3); for Claude Code, after a new session,
+   `~/.claude/settings.json` holds `"autoMemoryEnabled": false`.
 6. **Context.** Claude Code on Windows: `layers/global.md` holds the person's own rules, read back to them. Elsewhere:
    said that context layers need the full system.
 7. **Kit.** The kit methods are in place (`node tools/kit.mjs status`); three named to the person, matched to what

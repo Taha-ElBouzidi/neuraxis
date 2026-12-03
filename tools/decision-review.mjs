@@ -209,7 +209,7 @@ export function sendSystemMessage({ token, messagesUrl = messagesUrlOf(null), to
     return new Promise((done) => {
         const rq = httpRequest(target, {
             method: 'POST', agent: false,
-            headers: { authorization: 'Bearer ' + token, 'x-agent': SYSTEM_AGENT, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), connection: 'close' },
+            headers: { authorization: 'Bearer ' + token, 'x-agent': SYSTEM_AGENT, ...agentKeyHeader(SYSTEM_AGENT), 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), connection: 'close' },
         }, (r) => {
             let t = '';
             r.setEncoding('utf8');
@@ -349,4 +349,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const key = ensureReviewKey();
     process.stdout.write('http://127.0.0.1:' + port + '/#key=' + key + NL);
+}
+import { readFileSync as __agentKeyRead } from 'node:fs';
+function agentKeyHeader(agent) {
+    try {
+        const k = __agentKeyRead((process.env.USERPROFILE || process.env.HOME || '') + '/.claude/havok-mail/agent-keys/' + String(agent || '').split('@')[0].toLowerCase() + '.key', 'utf8').trim();
+        return k ? { 'x-agent-key': k } : {};
+    }
+    catch {
+        return {};
+    }
 }
